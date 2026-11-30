@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>NII Telemetry Overlay</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --fg:#fff; --dim:rgba(255,255,255,.95); --faint:rgba(255,255,255,.22);
+  --ok:#3ddc84; --bad:#ff4d4d; --warn:#ffcc33;
+  /* подложка под блоки: сделай .55-.65 если кадр очень светлый, .3 если хочешь прозрачнее */
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:transparent;
+  font-family:"Barlow Semi Condensed","Arial Narrow",Arial,sans-serif;color:var(--fg)}
+body.bg{background:radial-gradient(120% 90% at 50% 60%,#2a1208 0%,#0b0504 55%,#000 100%)}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
+.lab{font-size:21px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.sh{text-shadow:0 0 2px #000,0 0 5px rgba(0,0,0,.95),0 1px 8px rgba(0,0,0,.85),0 0 20px rgba(0,0,0,.7)}
+#chart{filter:drop-shadow(0 0 3px rgba(0,0,0,.9)) drop-shadow(0 0 10px rgba(0,0,0,.55))}
+.stat .bar,.stat .bar i{box-shadow:0 0 4px rgba(0,0,0,.85)}
+#top{position:absolute;left:0;right:0;top:20px;text-align:center}
+#clock{display:inline-block;padding:4px 26px 6px;border-radius:12px}
+#top .name{font-size:16px;font-weight:600;letter-spacing:.4em;color:var(--dim);padding-left:.5em}
+#clock{font-size:64px;font-weight:600;letter-spacing:.04em;font-variant-numeric:tabular-nums;line-height:1.05}
+#phase{display:inline-block;margin-top:4px;padding:2px 10px;border:1.5px solid var(--faint);
+  font-size:13px;font-weight:600;letter-spacing:.2em}
+#phase.flash{animation:flash 1s steps(2) 3}
+#top .name,#phase{display:none}
+@keyframes flash{50%{background:#fff;color:#000}}
+#gauges{position:absolute;left:24px;bottom:24px;display:flex;gap:34px;padding-left:18px;border-left:2px solid rgba(255,255,255,.35)}
+.gauge{min-width:230px}
+.gauge .g-label{font-size:21px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.gauge .g-val{font-size:96px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums;margin-top:2px}
+.gauge .g-val small{font-size:24px;font-weight:600;letter-spacing:.1em;color:var(--dim);margin-left:8px;text-transform:uppercase}
+.gauge .gbar{height:4px;background:rgba(255,255,255,.28);margin-top:8px;position:relative;box-shadow:0 0 4px rgba(0,0,0,.85)}
+.gauge .gbar i{position:absolute;left:0;top:0;bottom:0;background:#fff;width:0;box-shadow:0 0 4px rgba(0,0,0,.85)}
+#side{position:absolute;right:24px;top:24px;width:270px;padding:0 16px 0 0;border-right:2px solid rgba(255,255,255,.35);border-radius:12px}
+.stat{text-align:right;margin-bottom:12px}
+.stat .v{font-size:44px;font-weight:600;line-height:1.05;font-variant-numeric:tabular-nums}
+.stat .v small{font-size:21px;font-weight:600;letter-spacing:.1em;color:var(--dim);margin-left:7px;text-transform:uppercase}
+.stat .bar{height:4px;background:rgba(255,255,255,.28);margin-top:4px;position:relative}
+.stat .bar i{position:absolute;left:0;top:0;bottom:0;background:#fff;width:0}
+.stat .lab{margin-bottom:0}
+#left{display:block;position:absolute;right:24px;bottom:24px;width:330px;padding:0 16px 0 0;border-right:2px solid rgba(255,255,255,.35);text-align:right}
+#events{list-style:none;margin:8px 0 16px}
+#events li{text-align:left;display:flex;justify-content:space-between;align-items:center;font-size:23px;font-weight:600;letter-spacing:.08em;
+  padding:3px 0;color:rgba(255,255,255,.72);font-variant-numeric:tabular-nums}
+#events li .d{display:inline-block;width:12px;height:12px;border:2px solid currentColor;margin-right:12px;border-radius:50%}
+#events li.done{color:#fff}
+#events li.done .d{background:#fff}
+#events li.cur{color:#fff}
+#events li.cur .d{background:#fff;box-shadow:0 0 14px #fff}
+#chart{display:block;width:300px;height:118px;margin-left:auto}
+#link{position:absolute;left:24px;top:24px;display:flex;align-items:center;gap:12px;font-size:22px;font-weight:600;letter-spacing:.16em;padding:0;text-shadow:0 0 2px #000,0 1px 4px rgba(0,0,0,.95)}
+#link{display:none}
+#link .dot{width:15px;height:15px;border-radius:50%;background:var(--bad);box-shadow:0 0 12px currentColor;color:var(--bad)}
+#link.ok .dot{background:var(--ok);color:var(--ok)}
+#link .pk{display:none;color:var(--dim);font-size:20px;letter-spacing:.12em}
+#side .stat:nth-child(n+5){display:none}
+#stage.lost #gauges,#stage.lost #side{opacity:.55}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="link"><span class="dot"></span><span id="linkTxt">NO SIGNAL</span><span class="pk" id="pk"></span></div>
+
+  <div id="top">
+    <div class="name sh" id="mname">OPTIMISM</div>
+    <div id="clock" class="sh">STANDBY</div>
+    <div id="phase">READY</div>
+  </div>
+
+  <div id="left" class="sh">
+    <div class="lab">Flight events</div>
+    <ul id="events"></ul>
+    <div class="lab" style="margin-bottom:4px">Altitude</div>
+    <canvas id="chart" width="660" height="260"></canvas>
+  </div>
+
+  <div id="side" class="sh">
+    <div class="stat"><div class="lab">Vertical speed</div><div class="v"><span id="s_vz">0.0</span><small>m/s</small></div><div class="bar"><i id="b_vz"></i></div></div>
+    <div class="stat"><div class="lab">Max altitude</div><div class="v"><span id="s_max">0</span><small>m</small></div><div class="bar"><i id="b_max"></i></div></div>
+    <div class="stat"><div class="lab">Air temp</div><div class="v"><span id="s_temp">0.0</span><small>°C</small></div><div class="bar"><i id="b_temp"></i></div></div>
+    <div class="stat"><div class="lab">Air pressure</div><div class="v"><span id="s_press">0</span><small>mbar</small></div><div class="bar"><i id="b_press"></i></div></div>
+    <div class="stat"><div class="lab">GPS satellites</div><div class="v"><span id="s_sats">0</span><small>sat</small></div><div class="bar"><i id="b_sats"></i></div></div>
+    <div class="stat"><div class="lab">Radio signal</div><div class="v"><span id="s_rssi">--</span><small>dBm</small></div><div class="bar"><i id="b_rssi"></i></div></div>
+  </div>
+
+  <div id="gauges" class="sh">
+    <div class="gauge" id="gSpeed"><div class="g-label">Speed</div><div class="g-val"><span id="v_speed">0</span><small>km/h</small></div><div class="gbar"><i></i></div></div>
+    <div class="gauge" id="gAlt"><div class="g-label">Altitude</div><div class="g-val"><span id="v_alt">0</span><small>m</small></div><div class="gbar"><i></i></div></div>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+const P = new URLSearchParams(location.search);
+if (P.has('bg')) document.body.classList.add('bg');
+if (P.has('full')) document.body.classList.add('full');
+const TEST = true;
+const CFG = {
+  vmax: +P.get('vmax') || 0,
+  amax: +P.get('amax') || 1500,
+  ws: P.get('ws'),
+  name: P.get('name') || 'OPTIMISM',
+  seek: +P.get('seek') || 0
+};
+CFG.test = P.has('test') ? !/^(0|false|no)$/i.test(P.get('test')) : TEST;
+CFG.csv = P.get('csv') || 'last.csv';
+CFG.demo = !CFG.test && (P.has('demo') || !CFG.ws);
+document.getElementById('mname').textContent = CFG.name;
+const stage = document.getElementById('stage');
+function fit(){
+  const s = Math.min(innerWidth/1920, innerHeight/1080);
+  stage.style.transform = `scale(${s})`;
+  stage.style.left = ((innerWidth-1920*s)/2)+'px';
+  stage.style.top  = ((innerHeight-1080*s)/2)+'px';
+}
+addEventListener('resize', fit); fit();
+const raw  = {alt:0, vz:0, gs:0, temp:15, press:1000, sats:0, rssi:null, snr:null};
+const disp = {alt:0, vz:0, speed:0, temp:15, press:1000, sats:0, rssi:-130};
+let lastRx = 0, pkts = 0, lastT = 0, testMsg = '';
+const EVENTS = ['READY','LIFTOFF','BURNOUT','APOGEE','DESCENT','LANDED'];
+let phase = 0, t0 = null, tPhase = {}, maxAlt = 0, vzPeak = 0, tEnd = null;
+const samples = [];
+function setPhase(i, t){
+  phase = i; tPhase[i] = t;
+  const el = document.getElementById('phase');
+  el.textContent = EVENTS[i];
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  buildEvents();
+}
+function logic(t){
+  const {alt, vz} = raw;
+  if (alt > maxAlt) maxAlt = alt;
+  if (phase === 0 && alt > 8 && vz > 5){ if (!CFG.test || t0 === null) t0 = t; setPhase(1, t); }
+  else if (phase === 1){
+    if (vz > vzPeak) vzPeak = vz;
+    if (vzPeak > 20 && vz < vzPeak*0.9) setPhase(2, t);
+  }
+  else if (phase === 2 && vz <= 0) setPhase(3, t);
+  else if (phase === 3 && vz < -3) setPhase(4, t);
+  else if (phase === 4 && alt < 5 && Math.abs(vz) < 1.5){ tEnd = t; setPhase(5, t); }
+  if (t0 !== null && phase < 5) samples.push([t - t0, alt]);
+}
+function resetState(){
+  phase = 0; t0 = null; tPhase = {}; maxAlt = 0; vzPeak = 0; tEnd = null; samples.length = 0;
+  $('phase').textContent = 'READY'; buildEvents();
+}
+function onPacket(p, t){
+  for (const k of ['alt','vz','gs','temp','press','sats','rssi','snr'])
+    if (typeof p[k] === 'number' && isFinite(p[k])) raw[k] = p[k];
+  t = (typeof p.t === 'number') ? p.t : (t ?? Date.now());
+  lastT = t; lastRx = performance.now(); pkts++;
+  logic(t);
+}
+window.telemetry = p => onPacket(p);
+const fmtT = ms => {
+  ms = Math.max(0, ms);
+  const m = Math.floor(ms/60000), s = Math.floor(ms/1000)%60, d = Math.floor(ms/100)%10;
+  return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')+'.'+d;
+};
+const $ = id => document.getElementById(id);
+function buildEvents(){
+  const ul = $('events'); ul.innerHTML = '';
+  EVENTS.forEach((n,i)=>{
+    const li = document.createElement('li');
+    li.className = i < phase ? 'done' : i === phase ? 'cur' : '';
+    const tm = (tPhase[i] !== undefined && t0 !== null && i>0) ? 'T+'+fmtT(tPhase[i]-t0).slice(0,-2) : '';
+    li.innerHTML = `<span><span class="d"></span>${n}</span><span>${tm}</span>`;
+    ul.appendChild(li);
+  });
+}
+buildEvents();
+const STEPS = [100,200,300,500,1000,2000,3000,5000,10000,20000,50000,100000];
+let vmax = CFG.vmax || 200, amax = CFG.amax || 500;
+const gSpeed = document.querySelector('#gSpeed .gbar i');
+const gAlt   = document.querySelector('#gAlt .gbar i');
+function setGauge(el, f){
+  el.style.width = (Math.max(0, Math.min(1, f))*100)+'%';
+}
+function autoMax(cur, v, fixed){
+  if (fixed) return fixed;
+  return Math.max(cur, v/0.92);
+}
+const clamp01 = x => Math.max(0, Math.min(1, x));
+function bar(id, f){ $(id).style.width = (clamp01(f)*100)+'%'; }
+const cv = $('chart'), cx = cv.getContext('2d');
+function drawChart(){
+  const W = cv.width, H = cv.height;
+  cx.clearRect(0,0,W,H);
+  cx.strokeStyle = 'rgba(255,255,255,.28)'; cx.lineWidth = 3;
+  for (let i=0;i<=4;i++){ const y = H-2 - i*(H-4)/4; cx.beginPath(); cx.moveTo(0,y); cx.lineTo(W,y); cx.stroke(); }
+  if (samples.length < 2) return;
+  const tMax = Math.max(10000, samples[samples.length-1][0]);
+  const aMax = Math.max(50, ...samples.map(s=>s[1])) * 1.1;
+  const X = t => t/tMax*(W-10)+2, Y = a => H-2 - a/aMax*(H-8);
+  cx.beginPath(); cx.moveTo(X(samples[0][0]), Y(0));
+  for (const s of samples) cx.lineTo(X(s[0]), Y(s[1]));
+  const last = samples[samples.length-1];
+  const g = cx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'rgba(255,255,255,.28)'); g.addColorStop(1,'rgba(255,255,255,0)');
+  cx.save(); cx.lineTo(X(last[0]),H); cx.lineTo(X(0),H); cx.closePath(); cx.fillStyle = g; cx.fill(); cx.restore();
+  cx.beginPath(); cx.moveTo(X(samples[0][0]), Y(samples[0][1]));
+  for (const s of samples) cx.lineTo(X(s[0]), Y(s[1]));
+  cx.strokeStyle = '#fff'; cx.lineWidth = 6; cx.lineJoin = 'round'; cx.stroke();
+  cx.beginPath(); cx.arc(X(last[0]), Y(last[1]), 10, 0, 7); cx.fillStyle = '#fff'; cx.fill();
+}
+let prev = performance.now(), snap = false;
+function frame(now){
+  const dt = Math.min(0.1, (now-prev)/1000); prev = now;
+  const k = snap ? 1 : Math.min(1, dt*10); snap = false;
+  const speedKmh = Math.sqrt(raw.gs*raw.gs + raw.vz*raw.vz)*3.6;
+  disp.alt   += (raw.alt - disp.alt)*k;
+  disp.vz    += (raw.vz - disp.vz)*k;
+  disp.speed += (speedKmh - disp.speed)*k;
+  disp.temp  += (raw.temp - disp.temp)*k;
+  disp.press += (raw.press - disp.press)*k;
+  disp.sats   = raw.sats;
+  if (raw.rssi !== null) disp.rssi += (raw.rssi - disp.rssi)*k;
+  vmax = autoMax(vmax, disp.speed, CFG.vmax);
+  amax = autoMax(amax, disp.alt, CFG.amax);
+  $('v_speed').textContent = Math.round(disp.speed);
+  $('v_alt').textContent   = Math.round(disp.alt);
+  setGauge(gSpeed, disp.speed/vmax);
+  setGauge(gAlt, disp.alt/amax);
+  $('s_vz').textContent    = disp.vz.toFixed(1);
+  $('s_max').textContent   = Math.round(maxAlt);
+  $('s_temp').textContent  = disp.temp.toFixed(1);
+  $('s_press').textContent = Math.round(disp.press);
+  $('s_sats').textContent  = disp.sats;
+  $('s_rssi').textContent  = raw.rssi === null ? '--' : Math.round(disp.rssi);
+  bar('b_vz', Math.abs(disp.vz)/Math.max(50, vmax/3.6));
+  bar('b_max', maxAlt/amax);
+  bar('b_temp', (disp.temp+20)/60);
+  bar('b_press', (disp.press-300)/800);
+  bar('b_sats', disp.sats/14);
+  bar('b_rssi', raw.rssi===null ? 0 : (disp.rssi+130)/100);
+  let clock;
+  if (t0 === null) clock = 'STANDBY';
+  else clock = 'T+ ' + fmtT((phase===5 && tEnd && !CFG.test ? tEnd : lastT) - t0);
+  $('clock').textContent = clock;
+  const ok = lastRx && (performance.now()-lastRx) < 1500;
+  const L = $('link'); L.classList.toggle('ok', !!ok);
+  $('linkTxt').textContent = ok ? 'LINK OK' : (testMsg || 'NO SIGNAL');
+  $('pk').textContent = pkts ? 'PKT '+pkts : '';
+  stage.classList.toggle('lost', !ok && pkts>0);
+  drawChart();
+  requestAnimationFrame(frame);
+}
+function connectWS(){
+  let ws;
+  try { ws = new WebSocket(CFG.ws); } catch(e){ return setTimeout(connectWS, 2000); }
+  ws.onmessage = e => { try { onPacket(JSON.parse(e.data)); } catch(_){} };
+  ws.onclose = () => setTimeout(connectWS, 1500);
+  ws.onerror = () => ws.close();
+}
+function startDemo(){
+  const g = 9.81, dt = 0.05;
+  let sim, tt;
+  function reset(){ sim = {t:0, alt:0, v:0, landedAt:null}; tt = 1000000; }
+  function stepSim(){
+    sim.t += dt; tt += dt*1000;
+    const burn = sim.t > 4 && sim.t < 6.5;
+    const apogee = sim.v < 0 && sim.alt > 20;
+    if (sim.t <= 4){ sim.v = 0; sim.alt = 0; }
+    else if (apogee){
+      const target = sim.alt > 60 ? -9 : -4;
+      sim.v += (target - sim.v)*Math.min(1, dt*0.9);
+    } else {
+      const a = (burn ? 62 : 0) - g - 0.0009*sim.v*Math.abs(sim.v);
+      sim.v += a*dt;
+    }
+    sim.alt += sim.v*dt;
+    if (sim.alt <= 0 && sim.t > 5){ sim.alt = 0; sim.v = 0; if(sim.landedAt===null) sim.landedAt = sim.t; }
+    const alt = sim.alt;
+    const gs = sim.t > 4 ? 4 + (apogee ? 5 : alt/90) : 0;
+    const noise = x => x + (Math.random()-.5)*x*0.01;
+    onPacket({
+      alt: alt + (Math.random()-.5)*0.6,
+      vz: sim.v + (Math.random()-.5)*0.4,
+      gs: gs,
+      temp: 14.6 - 0.0065*alt + (Math.random()-.5)*0.1,
+      press: 1000*Math.pow(1-0.0065*alt/288.15, 5.255) + (Math.random()-.5)*0.2,
+      sats: 10 + Math.round(Math.random()),
+      rssi: -62 - alt/70 + (Math.random()-.5)*3,
+      snr: 9 - alt/400,
+      t: tt
+    }, tt);
+    if (sim.landedAt !== null && sim.t - sim.landedAt > 8) restart();
+  }
+  function restart(){
+    reset(); resetState();
+  }
+  reset();
+  for (let i=0, n=CFG.seek/dt; i<n; i++) stepSim();
+  if (CFG.seek) snap = true;
+  setInterval(stepSim, dt*1000);
+}
+const ISA = h => { h=Math.max(0,h); const T=h<11000?288.15-.0065*h:216.65;
+  return {T:T-273.15, p:(h<11000?101325*Math.pow(T/288.15,5.2559):22632*Math.exp(-(h-11000)/6341.6))/100}; };
+function parseFlight(text){
+  let head = null; const rows = [];
+  for (const l0 of text.split(/\r?\n/)){
+    const l = l0.trim(); if (!l) continue;
+    if (l[0] === '#'){
+      const c = l.replace(/^#\s*/,'').split(',');
+      if (!head && c.length > 5 && /^time/i.test(c[0].trim())) head = c.map(x=>x.replace(/"/g,'').trim().toLowerCase());
+      continue;
+    }
+    if (!head) continue;
+    rows.push(l.split(',').map(parseFloat));
+  }
+  if (!head) throw new Error('no header');
+  const col = re => head.findIndex(h=>re.test(h));
+  const ci = {t:col(/^time/), alt:col(/^altitude \(/), vz:col(/^vertical velocity/), sp:col(/^total velocity/),
+    temp:col(/^air temperature/), press:col(/^air pressure/)};
+  const g = (r,k,d) => (ci[k] >= 0 && isFinite(r[ci[k]])) ? r[ci[k]] : d;
+  const out = []; let a0 = null;
+  for (const r of rows){
+    const t = g(r,'t',NaN), alt = g(r,'alt',NaN); if (!isFinite(t) || !isFinite(alt)) continue;
+    if (a0 === null) a0 = alt;
+    const h = alt - a0, vz = g(r,'vz',0), sp = g(r,'sp',Math.abs(vz)), A = ISA(h);
+    out.push({t, alt:h, vz, gs:Math.sqrt(Math.max(0, sp*sp - vz*vz)), temp:g(r,'temp',A.T), press:g(r,'press',A.p)});
+  }
+  if (out.length < 2) throw new Error('no rows');
+  return out;
+}
+let testTimer = null;
+function runTest(text){
+  let R; try { R = parseFlight(text); } catch(e){ testMsg = 'CSV ERROR'; return; }
+  clearInterval(testTimer);
+  const t0c = R[0].t, tl = R[R.length-1].t, span = tl - t0c, dur = span + 5;
+  let start = performance.now() - CFG.seek*1000, idx = 0, prevE = -1;
+  resetState(); t0 = t0c*1000;
+  const L = (a,b,k) => a + (b-a)*k;
+  const emit = e => {
+    if (e < prevE) idx = 0; prevE = e;
+    const e2 = Math.min(e, dur), tt = t0c + Math.min(e2, span), landed = e2 >= span;
+    while (idx < R.length-2 && R[idx+1].t <= tt) idx++;
+    const a = R[idx], b = R[idx+1], k = b.t > a.t ? Math.min(1, Math.max(0, (tt-a.t)/(b.t-a.t))) : 0;
+    const alt = landed ? 0 : L(a.alt,b.alt,k);
+    onPacket({
+      alt, vz: landed ? 0 : L(a.vz,b.vz,k), gs: landed ? 0 : L(a.gs,b.gs,k),
+      temp: L(a.temp,b.temp,k), press: L(a.press,b.press,k),
+      sats: 10 + Math.round(Math.random()), rssi: -62 - alt/70 + (Math.random()-.5)*3, snr: 9 - alt/400,
+      t: (t0c + e2)*1000
+    }, (t0c + e2)*1000);
+  };
+  for (let e = 0; e < CFG.seek && e < dur; e += .05) emit(e);
+  testTimer = setInterval(() => {
+    let e = (performance.now() - start)/1000;
+    if (e >= dur + 3){ start = performance.now(); e = 0; idx = 0; resetState(); t0 = t0c*1000; }
+    emit(e);
+  }, 50);
+}
+function startTest(){
+  const fail = () => { testMsg = 'TEST: DROP ' + CFG.csv + ' HERE'; };
+  const viaXHR = () => { try {
+      const x = new XMLHttpRequest(); x.open('GET', CFG.csv); x.onload = () => (x.responseText ? runTest(x.responseText) : fail()); x.onerror = fail; x.send();
+    } catch(_){ fail(); } };
+  try { fetch(CFG.csv).then(r => r.ok ? r.text() : Promise.reject()).then(runTest).catch(viaXHR); } catch(_){ viaXHR(); }
+  addEventListener('dragover', e => e.preventDefault());
+  addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(runTest); });
+}
+if (CFG.test) startTest(); else if (CFG.demo) startDemo(); else connectWS();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
